@@ -59,7 +59,8 @@ src/arpeggio/
   cli.py                 Typer CLI (JSON on stdout, progress on stderr)
   schema.py              shared representation (seconds + measures/beats)
   transcription/         notes (MuScriptor / pYIN), rhythm, chords, lyrics, separation
-  analysis/              quantize, voices, harmony, chord sheets, sections/summary
+  analysis/              beat grid (beat cleaning, downbeat-aligned bars), quantize, voices,
+                         harmony, chord sheets, sections/summary
   arrangement/           instruments, ATF text format, draft, tablature optimiser, validator
   export/                events (rests/ties), gp5, musicxml, midi/ascii/pdf
 .claude/skills/arpeggio/ SKILL.md, scripts/arpeggio wrapper, references/

@@ -6,6 +6,7 @@ import math
 
 import numpy as np
 
+from arpeggio.analysis.beatgrid import build_grid
 from arpeggio.schema import Chords, Lyrics, QChord, QNote, QTrack, Rhythm, Score, Transcription
 from arpeggio.theory import estimate_key, midi_to_name, prefers_flats
 from arpeggio.transcription.rhythm import beat_position, beat_to_seconds
@@ -13,19 +14,29 @@ from arpeggio.transcription.rhythm import beat_position, beat_to_seconds
 
 def quantize(tr: Transcription, rhythm: Rhythm, chords: Chords | None = None,
              lyrics: Lyrics | None = None, grid: int = 4, include_drums: bool = False,
-             min_duration_steps: int = 1) -> Score:
-    beats = np.asarray(rhythm.beats, float)
+             min_duration_steps: int = 1, clean_beats: bool = True, align_downbeats: bool = False,
+             bar_lines: list[float] | None = None) -> Score:
+    """Quantize a transcription onto the beat grid.
+
+    The detected beats are cleaned first (`clean_beats`: doubled / duplicate
+    beats dropped, missed beats filled). Bar lines are counted every
+    `beats_per_bar` beats from the first detected downbeat unless
+    `align_downbeats` (or forced `bar_lines`, seconds) re-anchors them on
+    consistent detected downbeats and chord changes; odd-length bars are then
+    padded/squeezed to the meter. `score.grid_check` reports how well the bar
+    lines agree with the detected downbeats (drift, odd bars).
+    """
     tempo = rhythm.tempo_bpm
     bpb = rhythm.beats_per_bar
     step = 1.0 / grid
+    bg = build_grid(rhythm, chords, clean=clean_beats, align=align_downbeats, bar_lines=bar_lines)
+    beats = bg.beats
 
     # Anchor bar lines on the first reliable downbeat, extended backwards so the
     # earliest note falls inside measure 1 (a pickup becomes a mostly-empty bar).
-    if rhythm.downbeats:
-        d0 = float(np.round(beat_position(rhythm.downbeats[0], beats, tempo)))
-    else:
-        d0 = 0.0
-    all_starts = [n.start for t in tr.tracks for n in t.notes]
+    # Only material that ends up in the score counts (excluded drums don't).
+    d0 = bg.first_bar
+    all_starts = [n.start for t in tr.tracks if include_drums or not t.is_drum for n in t.notes]
     if chords:
         all_starts += [c.start for c in chords.chords if c.chord != "N"]
     earliest = min(all_starts) if all_starts else 0.0
@@ -99,4 +110,5 @@ def quantize(tr: Transcription, rhythm: Rhythm, chords: Chords | None = None,
     return Score(source=tr.source, tempo_bpm=round(tempo, 2), time_signature=f"{bpb}/4",
                  beats_per_bar=bpb, grid=f"1/{4 * grid}" if grid in (1, 2, 4, 8) else f"beat/{grid}",
                  measure_count=measure_count, measure_starts=[round(float(s), 3) for s in starts],
-                 key=key, tracks=tracks, chords=qchords, lyrics=qlyrics)
+                 key=key, tracks=tracks, chords=qchords, lyrics=qlyrics,
+                 grid_check=bg.report(m0, measure_count, chords))

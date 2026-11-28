@@ -23,7 +23,11 @@ pitch**. Guitar notation is written an octave higher; exporters handle that.
 
 ## kind: rhythm
 `tempo_bpm`, `beats_per_bar`, `time_signature`, `steady_tempo`, `beats[]`,
-`downbeats[]` (seconds), `tempo_curve[{time,bpm}]`.
+`downbeats[]` (seconds), `tempo_curve[{time,bpm}]`, `beat_cleaning`
+(`{detected, beats, dropped, inserted, regions[[t0,t1]], dropped_at[], inserted_at[]}`:
+spurious beats removed / missed beats filled; null with `--no-clean`).
+`downbeats` are the tracker's raw detections (can be every half bar, or miss
+odd-length bars) — `quantize` checks bar lines against them.
 
 ## kind: chords
 `chords[{chord:"Am", start, end, raw_label:"A:min"}]`. `N` = no chord.
@@ -42,6 +46,12 @@ Symbols: `C Cm C7 Cmaj7 Cm7 Cdim Caug Csus2 Csus4 C6 Cm6 C9 Cadd9 Cm7b5 Cdim7 C/
  "lyrics":[{"word":"stars","line":0,"measure":5,"beat":1.5}]}
 ```
 `measure_starts[m-1]` maps a measure back to seconds in the recording.
+`grid_check` = bar lines vs detected downbeats/chord changes: `bar_lines`
+(`counted`|`aligned`), `beats` (cleaning), `downbeats_on_bar_lines`, `drift[]`,
+`odd_bars[]`, `warning`/`hint` — see "Bar grid check" in `commands.md`.
+Every measure has `beats_per_bar` beats: with `--align-downbeats` a bar that is
+shorter in the recording carries virtual beats (longer: merged beats), listed in
+`grid_check.odd_bars`.
 
 ## kind: arrangement (what you produce)
 ```json

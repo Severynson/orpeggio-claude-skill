@@ -12,7 +12,9 @@ from arpeggio.schema import Provenance, Rhythm, Source
 
 
 def detect_rhythm(audio: str | Path, backend: str = "auto", device: str | None = None,
-                  beats_per_bar: int | None = None) -> Rhythm:
+                  beats_per_bar: int | None = None, clean: bool = True) -> Rhythm:
+    """Beats/downbeats/tempo. `clean` repairs doubled, near-duplicate and missed
+    beats (`analysis.beatgrid.clean_beats`); what changed is in `beat_cleaning`."""
     audio = Path(audio)
     if not audio.exists():
         raise ArpeggioError(f"audio file not found: {audio}")
@@ -53,6 +55,14 @@ def detect_rhythm(audio: str | Path, backend: str = "auto", device: str | None =
         raise ArpeggioError("too few beats detected; is the recording rhythmic and > 3 s long?")
 
     bpb = beats_per_bar or _estimate_beats_per_bar(beats, downbeats)
+    cleaning = None
+    if clean:
+        from arpeggio.analysis.beatgrid import clean_rhythm
+
+        beats, downbeats, cleaning = clean_rhythm(beats, downbeats)
+        if cleaning["dropped"] or cleaning["inserted"]:
+            log(f"beat cleaning: dropped {cleaning['dropped']}, inserted {cleaning['inserted']} "
+                f"(regions {cleaning['regions'][:6]})")
     if len(downbeats) == 0:
         downbeats = _downbeats_from_onsets(y, sr, beats, bpb)
 
@@ -73,7 +83,7 @@ def detect_rhythm(audio: str | Path, backend: str = "auto", device: str | None =
         steady_tempo=steady,
         beats=[round(float(b), 4) for b in beats],
         downbeats=[round(float(d), 4) for d in downbeats],
-        tempo_curve=curve)
+        tempo_curve=curve, beat_cleaning=cleaning)
 
 
 def _estimate_beats_per_bar(beats: np.ndarray, downbeats: np.ndarray) -> int:

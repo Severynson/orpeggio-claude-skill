@@ -8,6 +8,10 @@ These are examples, not rigid pipelines. Pick the commands the request needs.
 ```bash
 $ARP doctor
 $ARP analyze-audio song.mp3                       # → $W/{rhythm,chords,notes,score,voices}.json
+# result has "warning" (bar lines drift from the downbeats)? re-anchor the bars:
+$ARP quantize $W/notes.json --rhythm $W/rhythm.json --chords $W/chords.json --align-downbeats
+$ARP get-section $W/score.json --measures 32-35   # around each grid_check.odd_bars measure; move one with --bar-lines T
+$ARP extract-voices $W/score.json                 # voices.json follows the new bars
 $ARP summary $W/score.json                        # key, tempo, chord grid, section hints
 $ARP get-section $W/score.json --measures 1-8 --tracks voice,electric_bass
 $ARP analyze-harmony $W/score.json --measures 1-16
@@ -70,7 +74,7 @@ equivalent readings (Am7 vs C/A, capo shapes vs concert pitch).
 ```bash
 $ARP transcribe-notes song.mp3 --instruments electric_bass
 $ARP detect-rhythm song.mp3
-$ARP quantize $W/notes.json --rhythm $W/rhythm.json --chords $W/chords.json
+$ARP quantize $W/notes.json --rhythm $W/rhythm.json --chords $W/chords.json   # add --align-downbeats on a "warning"
 $ARP get-section $W/score.json --measures 1-8
 ```
 Write an arrangement with `@instrument bass_guitar`, `@tuning bass_standard`,

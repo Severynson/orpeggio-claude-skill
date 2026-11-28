@@ -59,6 +59,13 @@ priorities and playability rules. Outline:
    quantized `score.json`, and `voices.json` = one melody + one bass line).
    Check the result's `voices.melody_from` — is it really the lead (usually
    `voice`)? If not, rerun `extract-voices score.json --melody <track>`.
+   **Check the bar grid**: a top-level `warning` (from `score.grid_check.drift`)
+   means bar lines stop matching the detected downbeats from some measure (odd-length
+   bar or tracker slip) — chord changes and sung lines then sit on beat 1-3
+   instead of 0. Re-run `quantize notes.json --rhythm rhythm.json --chords
+   chords.json --align-downbeats` (+ `--lyrics` if you have them), check
+   `grid_check.odd_bars` against the chords/form, fix a misplaced odd bar with
+   `--bar-lines <move_with_bar_lines time>`, then re-run `extract-voices`.
 2. **Understand** — `summary score.json` (key, tempo, chord grid, repeated
    progressions = likely sections), `analyze-harmony score.json`, and
    `get-section score.json --measures 1-8` for sections you need to hear in detail.

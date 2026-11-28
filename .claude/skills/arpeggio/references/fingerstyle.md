@@ -36,6 +36,13 @@ the riffs and energy into idiomatic acoustic textures rather than copying them.
   chord roots. Keep characteristic non-root bass notes (inversions, passing tones).
 - Rhythm: the quantized grid. If many notes sit on triplet positions, re-run
   `quantize --grid 12` (or 3).
+- Bar lines: trust them only when `grid_check` has no `drift` (or after
+  `quantize --align-downbeats`). Repeated sections should start on beat 0 of
+  matching bars (e.g. every chorus line on beat 0, 2 bars apart); if they sit on
+  beat 3, the grid has drifted. Odd-length bars (`grid_check.odd_bars`, marked in
+  `get-section`) stay in the arrangement's single meter: the score pads a 3-beat
+  bar's first beat to two beats. Arrange that bar as written (or hold the chord
+  there) and tell the user the tab adds a beat the recording doesn't have.
 - Sections: `summary score.json` → `structure_hints` (repeated 4-bar chord
   patterns) + lyrics timing. Arrange each distinct section once, then reuse it for
   repeats with small variations (that keeps the arrangement consistent and saves work).

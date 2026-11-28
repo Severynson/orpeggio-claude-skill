@@ -154,12 +154,14 @@ def detect_rhythm(
     beats_per_bar: Annotated[Optional[int], typer.Option(help="Override the detected meter")] = None,
     backend: Annotated[str, typer.Option(help="auto | beat_this | librosa")] = "auto",
     device: Optional[str] = None,
+    clean: Annotated[bool, typer.Option(help="Drop doubled / near-duplicate beats and fill missed ones "
+                                             "(reported as beat_cleaning)")] = True,
 ):
     """Audio -> beats, downbeats, tempo, time signature."""
     from arpeggio.analysis.sections import summarize
     from arpeggio.transcription.rhythm import detect_rhythm as run
 
-    r = run(audio, backend=backend, device=device, beats_per_bar=beats_per_bar)
+    r = run(audio, backend=backend, device=device, beats_per_bar=beats_per_bar, clean=clean)
     out = save(r, _out(output, audio, "rhythm.json"))
     emit({"output": str(out), **summarize(r)})
 
@@ -294,6 +296,8 @@ def analyze_audio(
     language: Optional[str] = None,
     grid: int = 4,
     beats_per_bar: Optional[int] = None,
+    align_downbeats: Annotated[bool, typer.Option(
+        help="Bar lines on consistent detected downbeats (see quantize --align-downbeats)")] = False,
     start: Optional[float] = None, end: Optional[float] = None,
     device: Optional[str] = None,
 ):
@@ -325,11 +329,11 @@ def analyze_audio(
     tr.midi_path = str(write_midi(tr, wd / "notes.mid"))
     save(tr, wd / "notes.json")
     log("4/4 quantize + voices")
-    sc = quantize(tr, rh, chords=ch, lyrics=ly, grid=grid)
+    sc = quantize(tr, rh, chords=ch, lyrics=ly, grid=grid, align_downbeats=align_downbeats)
     save(sc, wd / "score.json")
     vo = extract_voices(sc)
     save(vo, wd / "voices.json")
-    emit({"workdir": str(wd),
+    emit({"workdir": str(wd), **_grid_warning(sc),
           "files": {k: str(wd / f) for k, f in [("rhythm", "rhythm.json"), ("chords", "chords.json"),
                                                 ("notes", "notes.json"), ("midi", "notes.mid"),
                                                 ("score", "score.json"), ("voices", "voices.json")]
@@ -345,6 +349,12 @@ def analyze_audio(
 # ---------------------------------------------------------------------------
 
 
+def _grid_warning(sc) -> dict:
+    """Top-level warning when the score's bar lines drift from the detected downbeats."""
+    w = (sc.grid_check or {}).get("warning")
+    return {"warning": w} if w else {}
+
+
 @command
 def quantize(
     notes: Annotated[Path, typer.Argument(help="Transcription JSON (transcribe-notes)")],
@@ -354,16 +364,30 @@ def quantize(
     lyrics: Annotated[Optional[Path], typer.Option(help="Lyrics JSON to place on the grid")] = None,
     grid: Annotated[int, typer.Option(help="Subdivisions per beat: 4=16ths, 2=8ths, 3=8th triplets, 12=both")] = 4,
     include_drums: bool = False,
+    clean_beats: Annotated[bool, typer.Option(
+        help="Drop doubled / near-duplicate beats and fill missed ones before quantizing")] = True,
+    align_downbeats: Annotated[bool, typer.Option(
+        help="Re-anchor bar lines on consistent detected downbeats (+ chord changes) instead of counting "
+             "beats from the first one; odd-length bars are padded/squeezed to the meter (grid_check.odd_bars)")] = False,
+    bar_lines: Annotated[Optional[str], typer.Option(
+        help="Force bar lines at these times, comma list of seconds (implies --align-downbeats)")] = None,
 ):
-    """Timestamped notes -> measures, beats and durations."""
+    """Timestamped notes -> measures, beats and durations.
+
+    The result's grid_check compares the bar lines with the detected downbeats:
+    `drift` lists measures where they stop agreeing, `odd_bars` the bars that
+    are shorter/longer than the meter in the recording.
+    """
     from arpeggio.analysis.quantize import quantize as run
     from arpeggio.analysis.sections import summarize
 
+    forced = [float(x) for x in _list(bar_lines)] if bar_lines else None
     sc = run(load(notes, "transcription"), load(rhythm, "rhythm"),
              chords=load(chords, "chords") if chords else None,
-             lyrics=load(lyrics, "lyrics") if lyrics else None, grid=grid, include_drums=include_drums)
+             lyrics=load(lyrics, "lyrics") if lyrics else None, grid=grid, include_drums=include_drums,
+             clean_beats=clean_beats, align_downbeats=align_downbeats, bar_lines=forced)
     out = save(sc, output or notes.parent / "score.json")
-    emit({"output": str(out), **summarize(sc)})
+    emit({"output": str(out), **_grid_warning(sc), **summarize(sc)})
 
 
 @command

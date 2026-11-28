@@ -10,9 +10,9 @@ Run `$ARP <command> --help` for every option.
 | Command | Purpose | Key options | Output |
 |---|---|---|---|
 | `doctor` | Check deps, HF model access, device, ElevenLabs key, MuseScore | — | stdout only |
-| `analyze-audio AUDIO` | One shot: rhythm + chords + notes (+lyrics) → `score.json`, `voices.json` | `--backend muscriptor\|pyin`, `--model small\|medium\|large`, `--lyrics`, `--language`, `--start/--end`, `--beats-per-bar`, `--grid` | workdir with all files |
+| `analyze-audio AUDIO` | One shot: rhythm + chords + notes (+lyrics) → `score.json`, `voices.json` | `--backend muscriptor\|pyin`, `--model small\|medium\|large`, `--lyrics`, `--language`, `--start/--end`, `--beats-per-bar`, `--grid`, `--align-downbeats` (see quantize). Result has `warning` when bar lines drift from the detected downbeats (details: `score.grid_check`) | workdir with all files |
 | `transcribe-notes AUDIO` | Multi-instrument notes (MuScriptor) + MIDI | `--instruments voice,electric_bass`, `--model`, `--constrain` (force decoding to `--instruments` instead of filtering afterwards — e.g. a Demucs vocal stem with `--instruments voice --constrain`), `--backend pyin` (fallback: melody+bass only), `--start/--end`, `--no-cache` | `notes.json`, `notes.mid` (kind `transcription`) |
-| `detect-rhythm AUDIO` | Beats, downbeats, tempo, meter (Beat This!) | `--beats-per-bar N` to override meter | `rhythm.json` |
+| `detect-rhythm AUDIO` | Beats, downbeats, tempo, meter (Beat This!). Beats are cleaned: doubled / near-duplicate beats (busy passages) dropped, missed beats filled — reported as `beat_cleaning` (counts, time `regions`, exact times) | `--beats-per-bar N` to override meter, `--no-clean` for the raw tracker output | `rhythm.json` |
 | `detect-chords AUDIO` | Chord segments (LV-Chordia; `--backend chroma` fallback) | `--vocabulary submission\|full\|extended`, `--min-duration` | `chords.json` |
 | `transcribe-lyrics AUDIO` | Words + timestamps (ElevenLabs Scribe) | `--language uk`, `--isolate-vocals` (Demucs first) | `lyrics.json` |
 | `align-lyrics AUDIO LYRICS.txt` | Forced alignment of known lyrics (keeps user text & line breaks) | `--isolate-vocals` | `lyrics.json` |
@@ -34,7 +34,7 @@ MuScriptor medium on MPS roughly real-time-ish (use `--start/--end` to test a
 
 | Command | Purpose | Notes |
 |---|---|---|
-| `quantize NOTES --rhythm R [--chords C] [--lyrics L]` | seconds → measure/beat/duration using the beat grid (tempo drift OK) | `--grid 4` 16ths, `3` triplets, `12` both; drums excluded unless `--include-drums`. Output kind `score` |
+| `quantize NOTES --rhythm R [--chords C] [--lyrics L]` | seconds → measure/beat/duration using the beat grid (tempo drift OK) | `--grid 4` 16ths, `3` triplets, `12` both; drums excluded unless `--include-drums`. Beats are cleaned first (`--no-clean-beats` to skip). Bar lines: counted every N beats from the first downbeat (default) or `--align-downbeats` = on consistent detected downbeats (+ chord changes), odd-length bars padded/squeezed to the meter; `--bar-lines 109.94,193.72` forces bar lines (s, implies align). Output kind `score` with `grid_check` (below) |
 | `extract-voices SCORE` | Skyline reduction to one `melody` + one `bass` track (chords kept) | `--melody voice` `--bass electric_bass` override auto choice; `--melody-min E3` |
 | `analyze-harmony SCORE` | Key ranking, per-measure note-based chord candidates, bass, roman numerals, agreement with detected chords | `--measures 1-16`, `--resolution half`, `--tracks` |
 | `summary FILE` | Level-1 overview of any artifact (chord grid by measure, repeated progressions = section hints) | |
@@ -44,6 +44,34 @@ MuScriptor medium on MPS roughly real-time-ish (use `--start/--end` to test a
 
 Score compact format (`get-section score.json`):
 `M 5 Am F@2 (t=12.34s)` then `  voice: 0:E4/1 1:C5/.5 …` = beat:pitch/duration.
+Bars that are odd-length in the recording are marked `[odd bar: 3 beats in the recording, padded]`.
+
+### Bar grid check (`grid_check` in `quantize` / `analyze-audio` / `summary score.json`)
+
+Beat trackers double beats in busy passages, emit downbeats every half bar, and
+songs have odd-length bars (a 2- or 3-beat bar in 4/4). Counting 4 beats from
+the first downbeat then shifts every later bar line: chord changes and sung
+lines land on beat 3 instead of 0. `grid_check` shows it:
+
+- `bar_lines`: `counted` (default) or `aligned` (`--align-downbeats` / `--bar-lines`).
+- `beats`: beat cleaning (`detected`, `beats` used, `dropped`, `inserted`, time `regions`).
+- `downbeats_on_bar_lines` (share of bar lines with a detected downbeat) and
+  `chord_changes_on_bar_lines`; in counted mode also the `…_on_aligned_bar_lines`
+  values the alignment would give.
+- `drift` (counted mode): stretches `{"measures": [34, 58], "start": 109.94,
+  "downbeat_at_beat": 3, …}` — detected downbeats sit on that beat of those
+  measures. The top-level `warning` says so; re-run with `--align-downbeats`.
+- `odd_bars`: `{"measure": 33, "start": 106.7, "beats": 3, "chords": "B", "grid":
+  "padded: 1 virtual beat", "move_with_bar_lines": {"one_bar_later": 109.94,
+  "one_bar_earlier": 105.88}}`. Scores/arrangements have one time signature, so
+  an aligned short bar gets virtual beats (its first beat lasts two grid beats);
+  a long bar has its last beats merged. Where the evidence is ambiguous the
+  short bar can sit one bar off (e.g. a held `B` bar marked short instead of the
+  `B F# A` turnaround after it): judge from the chords/form, then re-run with
+  `--bar-lines <move_with_bar_lines time>` (comma list for several).
+
+After re-quantizing, re-run `extract-voices` (voices.json is derived from
+score.json) and use the new score for `attach-lyrics` / `suggest-techniques`.
 
 ## C. Arrangement & tablature
 

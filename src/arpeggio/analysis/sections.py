@@ -24,11 +24,15 @@ def summarize(obj) -> dict:
 
         return summarize_transcription(obj)
     if isinstance(obj, Rhythm):
-        return {"tempo_bpm": obj.tempo_bpm, "time_signature": obj.time_signature,
-                "steady_tempo": obj.steady_tempo, "beats": len(obj.beats), "bars": len(obj.downbeats),
-                "first_downbeat": obj.downbeats[0] if obj.downbeats else None,
-                "tempo_range": [min(c["bpm"] for c in obj.tempo_curve), max(c["bpm"] for c in obj.tempo_curve)]
-                if obj.tempo_curve else None}
+        out = {"tempo_bpm": obj.tempo_bpm, "time_signature": obj.time_signature,
+               "steady_tempo": obj.steady_tempo, "beats": len(obj.beats), "bars": len(obj.downbeats),
+               "first_downbeat": obj.downbeats[0] if obj.downbeats else None,
+               "tempo_range": [min(c["bpm"] for c in obj.tempo_curve), max(c["bpm"] for c in obj.tempo_curve)]
+               if obj.tempo_curve else None}
+        if obj.beat_cleaning:
+            c = obj.beat_cleaning
+            out["beat_cleaning"] = {k: c[k] for k in ("detected", "dropped", "inserted", "regions") if k in c}
+        return out
     if isinstance(obj, Chords):
         segs = [c for c in obj.chords if c.chord != "N"]
         counts = Counter(c.chord for c in segs)
@@ -54,9 +58,12 @@ def summarize(obj) -> dict:
             tracks.append({"id": t.id, "notes": len(t.notes),
                            "range": None if t.is_drum else [midi_to_name(min(ps)), midi_to_name(max(ps))],
                            "measures": f"{ms[0]}-{ms[-1]}"})
-        return {"tempo_bpm": obj.tempo_bpm, "time_signature": obj.time_signature, "key": obj.key,
-                "measures": obj.measure_count, "tracks": tracks,
-                "chords_by_measure": chord_line(obj), "structure_hints": repeated_progressions(obj)}
+        out = {"tempo_bpm": obj.tempo_bpm, "time_signature": obj.time_signature, "key": obj.key,
+               "measures": obj.measure_count, "tracks": tracks,
+               "chords_by_measure": chord_line(obj), "structure_hints": repeated_progressions(obj)}
+        if obj.grid_check:
+            out["grid_check"] = grid_check_summary(obj.grid_check)
+        return out
     if isinstance(obj, Arrangement):
         roles = Counter(n.role for n in obj.notes)
         frets = [n.fret for n in obj.notes if n.fret is not None]
@@ -67,6 +74,26 @@ def summarize(obj) -> dict:
                 "fret_range": [min(frets), max(frets)] if frets else None,
                 "sections": [s.model_dump() for s in obj.sections]}
     return {"kind": getattr(obj, "kind", None)}
+
+
+def grid_check_summary(gc: dict, max_items: int = 12) -> dict:
+    """`score.grid_check` with long lists cut for stdout."""
+    out = dict(gc)
+    for k in ("drift", "odd_bars"):
+        items = gc.get(k) or []
+        if len(items) > max_items:
+            out[k] = items[:max_items] + [f"… {len(items) - max_items} more in score.json"]
+    return out
+
+
+def odd_bar_notes(score: Score) -> dict[int, str]:
+    """measure -> short note for bars that are odd-length in the recording."""
+    out = {}
+    for o in (score.grid_check or {}).get("odd_bars", []):
+        if isinstance(o, dict) and "measure" in o:
+            how = o.get("grid", "not aligned (counted grid)").split(":")[0]
+            out[o["measure"]] = f"[odd bar: {o['beats']} beats in the recording, {how}]"
+    return out
 
 
 def chord_line(score: Score, per_line: int = 8) -> list[str]:
@@ -158,10 +185,12 @@ def _score_section(score: Score, measures, start, end, tracks) -> str:
     lo, hi = measures
     out = [f"# score {score.time_signature} ♩={score.tempo_bpm} key={score.key} measures {lo}-{hi} "
            f"(beat offsets in quarters; notes: beat PITCH duration)"]
+    odd = odd_bar_notes(score)
     for m in range(lo, hi + 1):
         cs = [c.chord if c.beat == 0 else f"{c.chord}@{_fmt(c.beat)}" for c in score.chords if c.measure == m]
         t0 = score.measure_starts[m - 1] if m - 1 < len(score.measure_starts) else None
-        out.append(f"M {m} " + " ".join(cs) + (f"   (t={t0:.2f}s)" if t0 is not None else ""))
+        out.append(f"M {m} " + " ".join(cs) + (f"   (t={t0:.2f}s)" if t0 is not None else "")
+                   + (f" {odd[m]}" if m in odd else ""))
         for t in score.tracks:
             if tracks and t.id not in tracks:
                 continue

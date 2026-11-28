@@ -77,6 +77,7 @@ class Rhythm(_Model):
     beats: list[float]
     downbeats: list[float]
     tempo_curve: list[dict] = Field(default_factory=list)
+    beat_cleaning: dict | None = None  # what clean_beats dropped/inserted (detect-rhythm --clean)
 
 
 class ChordSegment(_Model):
@@ -165,6 +166,7 @@ class Score(_Model):
     tracks: list[QTrack] = Field(default_factory=list)
     chords: list[QChord] = Field(default_factory=list)
     lyrics: list[dict] = Field(default_factory=list)
+    grid_check: dict | None = None  # bar lines vs detected downbeats: drift, odd bars (quantize)
 
 
 # ---------------------------------------------------------------------------
