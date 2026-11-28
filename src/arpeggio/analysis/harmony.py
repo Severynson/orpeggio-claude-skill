@@ -99,6 +99,7 @@ def analyze_harmony(score: Score, tracks: list[str] | None = None,
 
     rows = []
     agree = total_cmp = 0
+    off_by: dict[int, list[int]] = {1: [], -1: []}  # detected root a semitone above/below the notes
     names = NOTE_NAMES_FLAT if flats else NOTE_NAMES_SHARP
     for w0 in sorted(set(windows) | set(detected)):
         pcw = windows.get(w0, np.zeros(12))
@@ -115,10 +116,14 @@ def analyze_harmony(score: Score, tracks: list[str] | None = None,
             total_cmp += 1
             top_roots = {parse_chord(c["chord"].split("/")[0])["root_pc"] for c in cands[:2]}
             try:
-                if parse_chord(det[0])["root_pc"] in top_roots:
+                det_root = parse_chord(det[0])["root_pc"]
+                if det_root in top_roots:
                     agree += 1
                 else:
                     row["disagreement"] = True
+                    gap = (det_root - parse_chord(cands[0]["chord"].split("/")[0])["root_pc"]) % 12
+                    if gap in (1, 11):
+                        off_by[1 if gap == 1 else -1].append(row["measure"])
             except ValueError:
                 pass
         rows.append(row)
@@ -127,8 +132,18 @@ def analyze_harmony(score: Score, tracks: list[str] | None = None,
     for c in score.chords:
         if not progression or progression[-1] != c.chord:
             progression.append(c.chord)
-    return {"kind": "harmony", "key": key, "key_candidates": keys[:4],
-            "chord_vocabulary": sorted({c.chord for c in score.chords}),
-            "progression_head": progression[:32],
-            "agreement_detected_vs_notes": round(agree / total_cmp, 3) if total_cmp else None,
-            "windows": rows}
+    res = {"kind": "harmony", "key": key, "key_candidates": keys[:4],
+           "chord_vocabulary": sorted({c.chord for c in score.chords}),
+           "progression_head": progression[:32],
+           "agreement_detected_vs_notes": round(agree / total_cmp, 3) if total_cmp else None,
+           "windows": rows}
+    step = max(off_by, key=lambda s: len(off_by[s]))
+    hits = off_by[step]
+    if len(hits) >= 4 and len(hits) >= 0.1 * total_cmp:
+        # A systematic one-semitone shift is the signature of a recording off A440 that the chord
+        # detector did not compensate (old chords.json, --tuning off, tape-speed drift).
+        res["semitone_offset"] = {
+            "semitones": step, "windows": len(hits), "of": total_cmp, "measures": sorted(set(hits))[:16],
+            "hint": f"detected chords sit a semitone {'above' if step > 0 else 'below'} the notes: likely a "
+                    "recording off A440. Re-run detect-chords (default --tuning auto) or trust the notes + bass"}
+    return res

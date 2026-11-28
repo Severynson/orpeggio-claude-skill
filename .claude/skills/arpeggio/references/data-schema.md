@@ -31,6 +31,8 @@ odd-length bars) — `quantize` checks bar lines against them.
 
 ## kind: chords
 `chords[{chord:"Am", start, end, raw_label:"A:min"}]`. `N` = no chord.
+`provenance.params`: `vocabulary` (LV-Chordia), `tuning_cents` (recording vs A440,
+`null` with `--tuning off`) and `tuning_compensated` (chords detected on an A440 copy).
 Symbols: `C Cm C7 Cmaj7 Cm7 Cdim Caug Csus2 Csus4 C6 Cm6 C9 Cadd9 Cm7b5 Cdim7 C/E`.
 
 ## kind: lyrics

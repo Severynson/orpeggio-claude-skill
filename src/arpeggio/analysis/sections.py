@@ -40,7 +40,9 @@ def summarize(obj) -> dict:
         for c in segs:
             if not prog or prog[-1][0] != c.chord:
                 prog.append((c.chord, c.start))
-        return {"backend": obj.provenance.backend, "segments": len(segs),
+        tuning = {k: obj.provenance.params[k] for k in ("tuning_cents", "tuning_compensated")
+                  if k in obj.provenance.params}
+        return {"backend": obj.provenance.backend, **tuning, "segments": len(segs),
                 "vocabulary": [k for k, _ in counts.most_common()],
                 "progression": " ".join(f"{c}@{t:.1f}" for c, t in prog[:60])
                 + (" …" if len(prog) > 60 else "")}
