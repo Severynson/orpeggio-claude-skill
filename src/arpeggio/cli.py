@@ -171,12 +171,16 @@ def detect_chords(
     vocabulary: Annotated[str, typer.Option(help="lv-chordia: submission | ismir2017 | full | extended")] = "submission",
     start: Optional[float] = None, end: Optional[float] = None,
     min_duration: Annotated[float, typer.Option(help="Absorb chord blips shorter than this (s)")] = 0.3,
+    tuning: Annotated[str, typer.Option(
+        help="Recording's offset from A440: auto (estimate; compensate past ±10 cents) | off | cents, "
+             "e.g. -23")] = "auto",
 ):
     """Audio -> timestamped chord progression."""
     from arpeggio.analysis.sections import summarize
     from arpeggio.transcription.chords import detect_chords as run
 
-    c = run(audio, backend=backend, vocabulary=vocabulary, start=start, end=end, min_duration=min_duration)
+    c = run(audio, backend=backend, vocabulary=vocabulary, start=start, end=end, min_duration=min_duration,
+            tuning=tuning)
     out = save(c, _out(output, audio, "chords.json"))
     emit({"output": str(out), **summarize(c)})
 
@@ -405,6 +409,7 @@ def analyze_harmony(
     disagreements = [r["measure"] for r in res["windows"] if r.get("disagreement")]
     emit({"output": str(out), "key": res["key"], "key_candidates": res["key_candidates"],
           "agreement": res["agreement_detected_vs_notes"], "disagreement_measures": disagreements[:40],
+          **({"semitone_offset": res["semitone_offset"]} if "semitone_offset" in res else {}),
           "rows": rows[:24] if not rng else rows})
 
 

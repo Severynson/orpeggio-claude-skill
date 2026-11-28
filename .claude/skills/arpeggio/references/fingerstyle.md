@@ -30,7 +30,10 @@ the riffs and energy into idiomatic acoustic textures rather than copying them.
   keep any pitched shout/chant as a top-voice accent.
 - Harmony: detected chords (`score.chords`) vs note-based candidates
   (`analyze-harmony`). LV-Chordia is unreliable on distorted guitars — low
-  `agreement` (< 0.6) means: trust bass + note evidence. When they disagree, look at the bass note and melody
+  `agreement` (< 0.6) means: trust bass + note evidence. A `semitone_offset` in the
+  `analyze-harmony` output means the chords are a semitone off the notes in many bars,
+  usually from a detuned recording. Re-run `detect-chords` (default `--tuning auto`)
+  and re-quantize. When they disagree, look at the bass note and melody
   notes in that measure; prefer the reading that fits key and voice-leading.
 - Bass: transcribed `electric_bass`/`acoustic_bass` notes when available; else
   chord roots. Keep characteristic non-root bass notes (inversions, passing tones).

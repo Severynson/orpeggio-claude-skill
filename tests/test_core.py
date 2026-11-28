@@ -240,6 +240,114 @@ def test_chord_sheet_alignment_and_parse():
     assert parsed["lines"][0]["section"] == "Verse" and parsed["lines"][0]["chords"][1]["char"] == 8
 
 
+# ---------------------------------------------------------------- chord detection
+
+
+def _detuned_g_em_wav(path: Path, cents: float, seconds: float = 4.0) -> Path:
+    """G (G2 D3 G3 B3 D4 G4) then Em (E2 B2 E3 G3 B3 E4), every partial `cents` off A440."""
+    import numpy as np
+    import soundfile as sf
+
+    sr = 22050
+    t = np.arange(int(seconds * sr)) / sr
+    y = np.zeros_like(t)
+    half = seconds / 2
+    for names, a0 in ((["G2", "D3", "G3", "B3", "D4", "G4"], 0.0), (["E2", "B2", "E3", "G3", "B3", "E4"], half)):
+        on = (t >= a0) & (t < a0 + half)
+        for n in names:
+            f = 440 * 2 ** ((name_to_midi(n) - 69 + cents / 100) / 12)
+            y += np.where(on, sum(0.15 / k * np.sin(2 * np.pi * k * f * t) for k in (1, 2))
+                          * np.exp(-(t - a0) * 1.5), 0)
+    sf.write(path, y, sr)
+    return path
+
+
+def test_tuning_estimate_sees_past_one_cqt_bin(tmp_path: Path):
+    """LV-Chordia's CQT (36 bins/octave, librosa tuning=None) estimates tuning modulo a third of a
+    semitone, so a recording 23 cents flat reads as ~10 cents sharp. Arpeggio measures per semitone."""
+    import librosa
+
+    from arpeggio.transcription.chords import estimate_tuning_cents
+
+    y, sr = librosa.load(_detuned_g_em_wav(tmp_path / "flat.wav", -23), sr=None)
+    assert librosa.estimate_tuning(y=y, sr=sr, bins_per_octave=36) > 0  # the wrap being guarded against
+    assert estimate_tuning_cents(y, sr) == pytest.approx(-23, abs=3)
+
+
+def test_detect_chords_gives_lv_chordia_an_a440_copy(tmp_path: Path, monkeypatch):
+    """Audio >10 cents off A440 is resampled to A440 before LV-Chordia; segment times map back."""
+    import types
+
+    import librosa
+
+    from arpeggio.analysis.sections import summarize
+    from arpeggio.artifacts import ArpeggioError
+    from arpeggio.transcription.chords import detect_chords
+
+    heard = []
+
+    def chord_recognition(path, vocabulary):  # stands in for the model: reports what it was given
+        y, sr = librosa.load(path, sr=None)
+        heard.append({"path": path, "cents": 100 * librosa.estimate_tuning(y=y, sr=sr, bins_per_octave=12)})
+        d = len(y) / sr
+        return [{"start_time": 0.0, "end_time": d / 2, "chord": "G:maj"},
+                {"start_time": d / 2, "end_time": d, "chord": "E:min"}]
+
+    fake = types.ModuleType("lv_chordia")
+    fake.chord_recognition = chord_recognition
+    monkeypatch.setitem(sys.modules, "lv_chordia", fake)
+    wav = _detuned_g_em_wav(tmp_path / "flat.wav", -23)
+
+    ch = detect_chords(wav, backend="lv-chordia")
+    assert heard[-1]["path"] != str(wav) and abs(heard[-1]["cents"]) <= 3  # the model heard A440
+    assert [c.chord for c in ch.chords] == ["G", "Em"]
+    assert ch.chords[-1].end == pytest.approx(4.0, abs=0.01)  # original file's timeline
+    assert ch.provenance.params["tuning_cents"] == pytest.approx(-23, abs=3)
+    assert ch.provenance.params["tuning_compensated"] is True
+    assert summarize(ch)["tuning_cents"] == ch.provenance.params["tuning_cents"]
+
+    off = detect_chords(wav, backend="lv-chordia", tuning="off")
+    assert heard[-1]["path"] == str(wav) and off.provenance.params["tuning_compensated"] is False
+
+    given = detect_chords(wav, backend="lv-chordia", tuning="-23")
+    assert abs(heard[-1]["cents"]) <= 3 and given.provenance.params["tuning_cents"] == -23
+
+    in_tune = detect_chords(_detuned_g_em_wav(tmp_path / "ok.wav", 4), backend="lv-chordia")
+    assert heard[-1]["path"].endswith("ok.wav") and in_tune.provenance.params["tuning_compensated"] is False
+
+    with pytest.raises(ArpeggioError):
+        detect_chords(wav, backend="lv-chordia", tuning="drop_d")
+
+
+def test_harmony_flags_chords_a_semitone_off_the_notes():
+    beats = [i * 0.5 for i in range(33)]  # 120 bpm, 8 bars
+    src = Source(path="fake.wav")
+    rh = Rhythm(source=src, provenance=Provenance(backend="test"), tempo_bpm=120, beats_per_bar=4,
+                time_signature="4/4", beats=beats, downbeats=beats[::4])
+    shapes = {"G": ["G2", "B3", "D4", "G4"], "Em": ["E2", "G3", "B3", "E4"]}
+    notes = [TimedNote(pitch=name_to_midi(n), start=i * 2.0, end=i * 2.0 + 1.9)
+             for i, c in enumerate(["G", "Em"] * 4) for n in shapes[c]]
+    tr = Transcription(source=src, provenance=Provenance(backend="test"),
+                       tracks=[Track(id="acoustic_guitar", instrument="acoustic_guitar", notes=notes)])
+
+    def harmony(labels):
+        ch = Chords(source=src, provenance=Provenance(backend="test"),
+                    chords=[ChordSegment(chord=c, start=i * 2.0, end=i * 2.0 + 2) for i, c in enumerate(labels)])
+        return analyze_harmony(quantize(tr, rh, chords=ch))
+
+    off = harmony(["F#", "Em"] * 4)["semitone_offset"]
+    assert off["semitones"] == -1 and off["measures"] == [1, 3, 5, 7]
+    assert "semitone_offset" not in harmony(["G", "Em"] * 4)
+
+
+def test_chroma_chords_on_detuned_audio(tmp_path: Path):
+    from arpeggio.transcription.chords import detect_chords
+
+    ch = detect_chords(_detuned_g_em_wav(tmp_path / "flat.wav", -23), backend="chroma")
+    assert [c.chord for c in ch.chords if c.chord != "N"][:2] == ["G", "Em"]
+    assert ch.provenance.params["tuning_compensated"] is True
+
+
 # ---------------------------------------------------------------- CLI
 
 

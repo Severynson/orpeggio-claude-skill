@@ -13,7 +13,7 @@ Run `$ARP <command> --help` for every option.
 | `analyze-audio AUDIO` | One shot: rhythm + chords + notes (+lyrics) → `score.json`, `voices.json` | `--backend muscriptor\|pyin`, `--model small\|medium\|large`, `--lyrics`, `--language`, `--start/--end`, `--beats-per-bar`, `--grid` | workdir with all files |
 | `transcribe-notes AUDIO` | Multi-instrument notes (MuScriptor) + MIDI | `--instruments voice,electric_bass`, `--model`, `--constrain` (force decoding to `--instruments` instead of filtering afterwards — e.g. a Demucs vocal stem with `--instruments voice --constrain`), `--backend pyin` (fallback: melody+bass only), `--start/--end`, `--no-cache` | `notes.json`, `notes.mid` (kind `transcription`) |
 | `detect-rhythm AUDIO` | Beats, downbeats, tempo, meter (Beat This!) | `--beats-per-bar N` to override meter | `rhythm.json` |
-| `detect-chords AUDIO` | Chord segments (LV-Chordia; `--backend chroma` fallback) | `--vocabulary submission\|full\|extended`, `--min-duration` | `chords.json` |
+| `detect-chords AUDIO` | Chord segments (LV-Chordia; `--backend chroma` fallback). Compensates recordings off A440 (see below) | `--vocabulary submission\|full\|extended`, `--min-duration`, `--tuning auto\|off\|<cents>` | `chords.json` (stdout and `provenance.params` show `tuning_cents`, `tuning_compensated`) |
 | `transcribe-lyrics AUDIO` | Words + timestamps (ElevenLabs Scribe) | `--language uk`, `--isolate-vocals` (Demucs first) | `lyrics.json` |
 | `align-lyrics AUDIO LYRICS.txt` | Forced alignment of known lyrics (keeps user text & line breaks) | `--isolate-vocals` | `lyrics.json` |
 | `sync-lyrics AUDIO [--text lyrics.txt]` | **Preferred lyrics command.** Timed lyrics for tabs. With `--text` (user's lyrics = trusted words): ElevenLabs forced alignment of the text + speech-to-text transcript merged word-by-word as a second opinion (misheard words replaced by the user's), then lines whose timing collapsed are moved into voice-active parts of the Demucs vocal stem. Without `--text`: transcript only | `--transcript lyrics.json` (reuse STT), `--method auto\|forced\|transcript`, `--language`, `--no-isolate-vocals` | `lyrics_synced.json` (words carry `source`: aligned/matched/corrected/interpolated/retimed); report lists `corrections`, `retimed_lines`, `unmatched_transcript` |
@@ -26,6 +26,17 @@ synth_lead synth_pad flutes clarinet oboe bassoon trumpet trombone tuba
 french_horn brass_section soprano_and_alto_sax tenor_sax baritone_sax
 orchestral_harp chromatic_percussion timpani orchestra_hit drums`.
 
+**Detuned recordings and `--tuning`.** LV-Chordia corrects tuning itself, but
+only within ±16 cents (half of its 33-cent CQT bin). Past that its estimate
+wraps and shifts the wrong way. A 1988 tape 23 cents flat read as 12 cents
+sharp, and every G in the intro came out F# while notes and bass said G. So
+`detect-chords` (and `analyze-audio`) first measures the offset against the
+nearest semitone (`--tuning auto`, the default). At 10 cents or more it detects
+chords on a copy resampled to A440 and maps the times back. `--tuning -23`
+gives the offset yourself; `--tuning off` keeps the old behaviour. Near ±50
+cents (a quarter tone) the nearest semitone is ambiguous, so check in
+`analyze-harmony` that chords and notes round the same way.
+
 Typical speed (M1 Pro): rhythm ~30 s, chords ~35 s per 3-min song;
 MuScriptor medium on MPS roughly real-time-ish (use `--start/--end` to test a
 30 s excerpt first on long songs). First runs download weights.
@@ -36,7 +47,7 @@ MuScriptor medium on MPS roughly real-time-ish (use `--start/--end` to test a
 |---|---|---|
 | `quantize NOTES --rhythm R [--chords C] [--lyrics L]` | seconds → measure/beat/duration using the beat grid (tempo drift OK) | `--grid 4` 16ths, `3` triplets, `12` both; drums excluded unless `--include-drums`. Output kind `score` |
 | `extract-voices SCORE` | Skyline reduction to one `melody` + one `bass` track (chords kept) | `--melody voice` `--bass electric_bass` override auto choice; `--melody-min E3` |
-| `analyze-harmony SCORE` | Key ranking, per-measure note-based chord candidates, bass, roman numerals, agreement with detected chords | `--measures 1-16`, `--resolution half`, `--tracks` |
+| `analyze-harmony SCORE` | Key ranking, per-measure note-based chord candidates, bass, roman numerals, agreement with detected chords. `semitone_offset` appears when ≥4 windows (and ≥10 %) have the detected root one semitone from the notes, all in one direction: a sign of an off-A440 recording the chords were not compensated for (old `chords.json`, `--tuning off`, tape-speed drift). Re-run `detect-chords` or trust notes + bass there | `--measures 1-16`, `--resolution half`, `--tracks` |
 | `summary FILE` | Level-1 overview of any artifact (chord grid by measure, repeated progressions = section hints) | |
 | `get-section FILE --measures 9-16` / `--start 30 --end 45` | Compact text slice of score/arrangement/transcription/chords/lyrics | `--tracks melody,bass` |
 | `align-chords-lyrics CHORDS LYRICS` | Chords attached to sung words → `chord_sheet.json` + rendered `.txt`/`.cho` | `--format text\|chordpro`, `--title` |
