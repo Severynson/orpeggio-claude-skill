@@ -76,16 +76,8 @@ def _technique_xml(n, ref, origins) -> tuple[str, str]:
     tech, other = "", ""
     first_piece = not ref.tie_from_prev or n.tie
     last_piece = not ref.tie_to_next
-    if last_piece:
-        for k in sorted(origins.get(id(n), ())):
-            if k == "h":
-                tech += '<hammer-on type="start">H</hammer-on>'
-                other += '<slur type="start" number="2"/>'
-            elif k == "p":
-                tech += '<pull-off type="start">P</pull-off>'
-                other += '<slur type="start" number="2"/>'
-            elif k == "slide":
-                other += '<slide type="start" line-type="solid"/>'
+    # A note can end one legato and start the next (B-C-B): close before opening, as
+    # ties do, or readers pairing slurs in document order (MuseScore) mismatch them.
     if first_piece:
         if "h" in toks:
             tech += '<hammer-on type="stop"/>'
@@ -111,6 +103,16 @@ def _technique_xml(n, ref, origins) -> tuple[str, str]:
             arts += "<accent/>"
         if arts:
             other += f"<articulations>{arts}</articulations>"
+    if last_piece:
+        for k in sorted(origins.get(id(n), ())):
+            if k == "h":
+                tech += '<hammer-on type="start">H</hammer-on>'
+                other += '<slur type="start" number="2"/>'
+            elif k == "p":
+                tech += '<pull-off type="start">P</pull-off>'
+                other += '<slur type="start" number="2"/>'
+            elif k == "slide":
+                other += '<slide type="start" line-type="solid"/>'
     # Vibrato: MuseScore imports <wavy-line> as a trill, so we mark it the way
     # many guitar editions do — "vib." text above the staff (see _vibrato_direction)
     # and a "~" next to the fret number on the TAB staff.

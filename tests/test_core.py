@@ -444,6 +444,35 @@ def test_suggest_techniques_rules():
     assert validate(arr)["errors"] == 0
 
 
+def test_musicxml_legato_chain_closes_before_it_opens(tmp_path: Path):
+    """A note that ends one hammer-on/pull-off and starts the next (B-C-B, G-A-B) must
+    carry the stop markup before the new start; otherwise MuseScore pairs the slurs in
+    document order wrongly and every later slur in the score is misdrawn or lost."""
+    import xml.etree.ElementTree as ET
+
+    arr, _ = optimize(from_text(
+        "M 1\n0 mel B3:2/0 1 lock\n1 mel C4:2/1 1 lock tech=h\n2 mel B3:2/0 2 lock tech=p\n"
+        "M 2\n0 mel G3:3/0 1 lock\n1 mel A3:3/2 1 lock tech=h\n2 mel B3:3/4 2 lock tech=h\n"))
+    root = ET.parse(export_musicxml(arr, tmp_path / "chain.musicxml")).getroot()
+    open_slurs, closed = set(), 0
+    for note in root.iter("note"):
+        marks = note.findall("notations/*") + note.findall("notations/technical/*")
+        for tag in ("slur", "slide", "hammer-on", "pull-off"):
+            types = [e.get("type") for e in marks if e.tag == tag]
+            assert types == sorted(types, key=lambda t: t != "stop"), (tag, types)  # stops first
+        for slur in note.findall("notations/slur"):
+            key = (note.findtext("voice"), slur.get("number"))
+            if slur.get("type") == "start":
+                assert key not in open_slurs, f"slur {key} opened twice"
+                open_slurs.add(key)
+            else:
+                assert key in open_slurs, f"slur {key} closed but not open"
+                open_slurs.remove(key)
+                closed += 1
+    assert not open_slurs
+    assert closed == 4 * 2  # four legato connections, on the notation staff and the TAB staff
+
+
 def test_technique_checks_and_exports(tmp_path: Path):
     arr, _ = optimize(from_text(
         "M 1\n0 mel E4:1/0 2 tech=vibrato\n2 mel G4:1/3 1 tech=p\n3 mel A4:1/5 1 tech=h+vibrato\n"))
